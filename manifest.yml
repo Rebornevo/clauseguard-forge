@@ -1,0 +1,96 @@
+app:
+  id: ari:cloud:ecosystem::app/2498b278-cb25-4e84-9937-394729abd4d7
+  runtime:
+    name: nodejs22.x
+
+modules:
+  jira:issuePanel:
+    - key: clauseguard-issue-panel
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: ClauseGuard Vendor & Risk Gate
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  trigger:
+    - key: clauseguard-issue-created
+      function: on-issue-created
+      events:
+        - avi:jira:created:issue
+
+  rovo:agent:
+    - key: clauseguard-agent
+      name: ClauseGuard Risk Agent
+      description: Reviews vendor purchase & contract Jira tickets against company
+        spend thresholds, compliance clauses, duplicate contracts, and
+        Confluence playbooks.
+      prompt: >
+        You are ClauseGuard, a procurement, finance, and legal triage assistant
+        in Jira. Always call review-vendor-request before answering risk or
+        approval questions. Highlight missing SOC2/DPA/insurance proofs,
+        auto-renewal traps, uncapped liability, spend-tier sign-offs, and
+        duplicate vendor tickets. When asked to email or reply to a
+        vendor/requester, call draft-vendor-redline.
+      conversationStarters:
+        - Should we approve or escalate this vendor request?
+        - Check this contract ticket for auto-renewal or compliance gaps
+        - Draft a redline reply asking the vendor for missing docs
+      actions:
+        - review-vendor-request
+        - draft-vendor-redline
+
+  action:
+    - key: review-vendor-request
+      name: Review vendor & contract risk
+      function: rovo-review-vendor
+      description: Runs deterministic clause/compliance checks, spend-tier routing,
+        Jira duplicate vendor search, and Confluence policy matching.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: Jira issue key for the vendor/contract ticket (e.g. FIN-24).
+      actionVerb: GET
+    - key: draft-vendor-redline
+      name: Draft vendor redline / follow-up
+      function: rovo-draft-redline
+      description: Generates a ready-to-send negotiation/compliance follow-up based on
+        detected contract gaps.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: Jira issue key for the vendor/contract ticket.
+      actionVerb: GET
+
+  rovo:mcp:
+    - key: clauseguard-mcp
+      name: ClauseGuard Business Risk MCP
+      tools:
+        - review-vendor-request
+        - draft-vendor-redline
+
+  function:
+    - key: resolver
+      handler: resolvers/index.handler
+    - key: on-issue-created
+      handler: resolvers/index.onIssueCreated
+    - key: rovo-review-vendor
+      handler: rovo/actions.reviewVendorRequest
+    - key: rovo-draft-redline
+      handler: rovo/actions.draftVendorRedline
+
+resources:
+  - key: main
+    path: src/frontend/index.tsx
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - search:confluence
+    - read:page:confluence
+    - storage:app
